@@ -1,0 +1,52 @@
+# Ultralytics YOLO 🚀, AGPL-3.0 license
+# RT-DETR-l object detection model with P3-P5 outputs. For details see https://docs.ultralytics.com/models/rtdetr
+
+# Parameters
+nc: 80  # number of classes
+scales: # model compound scaling constants, i.e. 'model=yolov8n-cls.yaml' will call yolov8-cls.yaml with scale 'n'
+  # [depth, width, max_channels]
+  l: [1.00, 1.00, 1024]
+
+
+backbone:
+  # [from, repeats, module, args]
+  - [-1, 1, Conv, [64, 3, 2]]  # 0-P1/2
+  - [-1, 1, Conv, [128, 3, 2]]  # 1-P2/4
+  - [-1, 1, C2f_LWGA, [128, 0]]
+  - [-1, 1, Conv, [256, 3, 2]]  # 3-P3/8
+  - [-1, 1, C2f_LWGA, [256, 1]]
+  - [-1, 1, Conv, [384, 3, 2]]  # 5-P4/16
+  - [-1, 1, C2f_LWGA, [384, 2]]
+  - [-1, 1, Conv, [384, 3, 2]]  # 7-P5/32
+  - [-1, 3, C2f_LWGA, [384, 3]]
+head:
+  # Enhanced head with RFPN improvements: SNI, SPDConv, CSPOmniKernel, GSConvE
+  - [-1, 1, Conv, [256, 1, 1, None, 1, 1, False]]  # 9 input_proj.2
+  - [-1, 1, AIFI, [1024, 8]]
+  - [-1, 1, Conv, [256, 1, 1]]  # 11, Y5, lateral_convs.0
+
+  # P5 -> P4 with SNI (Scale-aware Normalization for multi-scale adaptation)
+  - [-1, 1, SNI, [2]] # 12 Scale-aware normalization before upsampling
+  - [6, 1, Conv, [256, 1, 1, None, 1, 1, False]]  # 13 input_proj.1
+  - [[-2, -1], 1, Concat, [1]] # 14 Feature concatenation
+  - [-1, 3, RepC3, [256, 0.5]]  # 15, fpn_blocks.0
+  - [-1, 1, Conv, [128, 1, 1]]   # 16, Y4, lateral_convs.1
+
+  # P4 -> P3 with SNI and SPDConv (Space-to-Depth for detail preservation)
+  - [-1, 1, SNI, [2]] # 17 Scale-aware normalization
+  - [2, 1, SPDConv, [128]] # 18 Space-to-Depth Conv on P2 features
+  - [[-1, -2, 4], 1, Concat, [1]] # 19 Multi-scale feature fusion (P2+P4+P3)
+  - [-1, 1, CSPOmniKernel, []] # 20 Omni-directional kernel with frequency enhancement
+  - [-1, 3, RepC3, [256, 0.5]] # 21 Feature refinement
+
+  # P3 -> P4 bottom-up path with GSConvE (lightweight downsampling)
+  - [-1, 1, GSConvE, [256, 3, 2]] # 22 Enhanced Group Shuffle Conv for efficient downsampling
+  - [[-1, 16], 1, Concat, [1]] # 23 Skip connection from P4
+  - [-1, 3, RepC3, [256, 0.5]] # 24 Feature aggregation
+
+  # P4 -> P5 bottom-up path with GSConvE
+  - [-1, 1, GSConvE, [256, 3, 2]] # 25 Enhanced Group Shuffle Conv
+  - [[-1, 11], 1, Concat, [1]] # 26 Skip connection from P5
+  - [-1, 3, RepC3, [256, 0.5]] # 27 Feature aggregation
+
+  - [[21, 24, 27], 1, RTDETRDecoder, [nc, 256, 300, 4, 8, 3]]  # RTDETRDecoder(P3, P4, P5)

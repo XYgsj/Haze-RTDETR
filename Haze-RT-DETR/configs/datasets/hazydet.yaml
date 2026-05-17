@@ -1,0 +1,13 @@
+
+
+path: datasets/hazydet
+train: train/images
+val: val/images
+test: real_world/images
+
+nc: 3
+names:
+  0: car
+  1: truck
+  2: bus
+
